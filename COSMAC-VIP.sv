@@ -25,7 +25,7 @@ module emu
 
 assign ADC_BUS  = 'Z;
 assign USER_OUT = '1;
-assign {UART_RTS, UART_TXD, UART_DTR} = 0;
+assign {UART_RTS, UART_DTR} = 0;
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 assign {SDRAM_DQ, SDRAM_A, SDRAM_BA, SDRAM_CLK, SDRAM_CKE, SDRAM_DQML, SDRAM_DQMH, SDRAM_nWE, SDRAM_nCAS, SDRAM_nRAS, SDRAM_nCS} = 'Z;
 assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DDRAM_WE} = '0;
@@ -47,7 +47,7 @@ assign BUTTONS   = 0;
 `include "build_id.v"
 // OSD lines are 28 chars wide, options include a colon, so 27
 localparam CONF_STR = {
-	"COSMAC-VIP;;",
+	"COSMAC-VIP;UART9600;",
 	"-;",
 
 
@@ -79,6 +79,7 @@ localparam CONF_STR = {
 	"h2P3O[35],Voices,2,4 (VP-551);",
 	"h2P3O[34:32],Tempo,100 Hz,125 Hz,150 Hz,175 Hz,200 Hz,250 Hz,50 Hz,75 Hz;",
 	"P3O[28],Elf panel,Off,On;",
+	"P3O[36],Serial (EF2/Q),Off,On;",
 	"P3F3,ROMBIN,Load ROM (8000-FFFF);",
 	"P3-;",
 	"P3O[27:23],Boot key,Auto,None,C (Monitor),3 (J-VIP Life),4 (J-VIP Black Jack),A (J-VIP Animal Race),D (J-VIP Serial),E (J-VIP CHIP-8),F (J-VIP Pinball);",
@@ -119,6 +120,7 @@ wire         color_board = status[20:19] == 2'd0 ? c8x_mode : status[20:19] == 2
 wire         sound_board = status[22:21] == 2'd0 ? c8x_mode : status[22:21] == 2'd2;
 wire         supersound  = status[22:21] == 2'd3;
 wire         ss_four     = supersound && status[35];
+wire         serial      = status[36];
 wire         border_hide = status[6];
 reg          en216p = 0;
 
@@ -424,6 +426,16 @@ wire        elf_oe, elf_ef4_n;
 wire        hsync, vsync, hblank, vblank, win_hblank, win_vblank;
 wire signed [7:0] audio;
 
+// Bit-banged serial as the J-VIP serial monitor (boot key D) uses it: Q is
+// TX, EF2 is RX, 9600 8N1 at TTL levels (idle high, start bit low). EF2 is
+// the VIP's cassette input and Q its tone, so this takes over both. Wired to
+// MiSTer's HPS UART (/dev/ttyS1); off by default.
+reg  [1:0] uart_rx_sync = 2'b11;
+always @(posedge clk_sys) uart_rx_sync <= {uart_rx_sync[0], UART_RXD};
+
+assign UART_TXD = serial ? q : 1'b1;
+wire   ser_ef2_n = serial ? uart_rx_sync[1] : 1'b1;
+
 vip_core vip_core
 (
 	.clk(clk_sys),
@@ -456,7 +468,7 @@ vip_core vip_core
 	.exp_int_n(!supersound || ss_int_n),
 	.exp_dma_in_n(1'b1),
 	.exp_dma_out_n(1'b1),
-	.exp_ef_n({(ascii_kbd ? kbd_ef_n : key2_ef4_n) & elf_ef4_n, 3'b111}),
+	.exp_ef_n({(ascii_kbd ? kbd_ef_n : key2_ef4_n) & elf_ef4_n, 1'b1, ser_ef2_n, 1'b1}),
 
 	.io_out(),
 	.io_in(kbd_data),
@@ -734,11 +746,13 @@ video_freak video_freak
 assign AUDIO_S   = 1;
 assign AUDIO_MIX = 0;
 // The VP-595 replaces the on-board tone. The Supersound manual says to
-// disconnect the VIP speaker, so the on-board tone goes with it.
+// disconnect the VIP speaker, so the on-board tone goes with it. With serial
+// on, Q is TX and idles high, so the on-board tone is muted.
 // Nine bits so four Supersound voices (+/-240) fit; one card or board alone
 // keeps the level it had at eight bits.
 wire signed [7:0] audio_one = supersound  ? ss_audio  :
-                              sound_board ? snd_audio : audio;
+                              sound_board ? snd_audio :
+                              serial      ? 8'sd0     : audio;
 wire signed [8:0] audio_out = ss_four ? ss_audio + ss2_audio : $signed({audio_one, 1'b0});
 
 assign AUDIO_L   = {audio_out, 7'd0};
