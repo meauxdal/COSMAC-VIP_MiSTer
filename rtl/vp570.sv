@@ -27,13 +27,16 @@ module vp570
 	output        indis
 );
 
-// Loader, as in vip_core: 1 = .CH8 (RAM 0200), 2 = .BIN (RAM 0000)
+// Loader, as in vip_core: 1 = .CH8 (RAM 0200), 2 = .BIN (RAM 0000),
+// 6 = Super-Chip game (RAM 0800).
 wire        ld_ch8  = ioctl_index == 8'h01;
 wire        ld_c8x  = ioctl_index == 8'h04;
 wire        ld_bin  = ioctl_index == 8'h02;
+wire        ld_sgame = ioctl_index[5:0] == 6'd6;
 wire [15:0] ld_addr = ld_ch8 ? ioctl_addr + 16'h200 :
-                      ld_c8x ? ioctl_addr + 16'h300 : ioctl_addr;
-wire        ld_wr   = ioctl_download && ioctl_wr && (ld_ch8 || ld_c8x || ld_bin) && !ld_addr[15];
+                      ld_c8x ? ioctl_addr + 16'h300 :
+                      ld_sgame ? ioctl_addr + 16'h800 : ioctl_addr;
+wire        ld_wr   = ioctl_download && ioctl_wr && (ld_ch8 || ld_c8x || ld_bin || ld_sgame) && !ld_addr[15];
 
 reg  [7:0] a_hi;
 always @(posedge clk) if (ce && tpa) a_hi <= ma;

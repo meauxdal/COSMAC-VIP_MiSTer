@@ -1,5 +1,5 @@
 // vip_core testbench: load ROM/program through ioctl, run frames, dump the last frame as PGM.
-// Usage: tb <monitor.rom> [-i interp.bin] [-I interp8x.bin] [-c prog.ch8] [-x prog.c8x] [-b prog.bin] [-R rom.bin] [-k hexkeys] [-r release_frame] [-s frame:keys] [-f frames] [-2k|-32k] [-o out.pgm]
+// Usage: tb <monitor.rom> [-i interp.bin] [-I interp8x.bin] [-c prog.ch8] [-x prog.c8x] [-S interp.bin] [-g prog.sc8] [-b prog.bin] [-R rom.bin] [-k hexkeys] [-r release_frame] [-s frame:keys] [-f frames] [-2k|-32k] [-o out.pgm]
 
 #include "Vvip_core.h"
 #include "Vvip_core___024root.h"
@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <strings.h>
 #include <vector>
 #include <string>
 
@@ -58,7 +59,7 @@ static void download(uint8_t index, const std::vector<uint8_t> &data)
 		top->ioctl_wr = 0; tick();
 	}
 	top->ioctl_download = 0;
-	for (int i = 0; i < 1100; i++) tick();     // interpreter copy after .CH8
+	for (int i = 0; i < 2052; i++) tick();     // allow the interpreter copy to finish
 }
 
 int main(int argc, char **argv)
@@ -68,6 +69,7 @@ int main(int argc, char **argv)
 	if (getenv("CEDIV")) cediv = atoi(getenv("CEDIV"));
 
 	const char *osd_rom = nullptr;    // -R: OSD Load ROM as .BIN (index 0x43)
+	const char *schip = nullptr, *sc8 = nullptr;
 	const char *rom = nullptr, *interp = nullptr, *interp8x = nullptr, *c8x = nullptr, *ch8 = nullptr, *bin = nullptr, *out = "frame.pgm";
 	unsigned keys = 0;
 	int frames = 30, release = -1, seq_start = 0;
@@ -76,6 +78,8 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[i], "-i")) interp = argv[++i];
 		else if (!strcmp(argv[i], "-I")) interp8x = argv[++i];
 		else if (!strcmp(argv[i], "-x")) c8x = argv[++i];
+		else if (!strcmp(argv[i], "-S")) schip = argv[++i];
+		else if (!strcmp(argv[i], "-g")) sc8 = argv[++i];
 		else if (!strcmp(argv[i], "-c")) ch8 = argv[++i];
 		else if (!strcmp(argv[i], "-b")) bin = argv[++i];
 		else if (!strcmp(argv[i], "-R")) osd_rom = argv[++i];
@@ -86,7 +90,8 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "-2k")) top->ram_2k = 1;
 		else if (!strcmp(argv[i], "-32k")) ram32k = true;
 		else if (!strcmp(argv[i], "-o")) out = argv[++i];
-		else rom = argv[i];
+		else if (!rom) rom = argv[i];
+		else { fprintf(stderr, "unexpected argument: %s\n", argv[i]); return 1; }
 	}
 	if (!rom) { fprintf(stderr, "no monitor ROM\n"); return 1; }
 
@@ -115,12 +120,20 @@ int main(int argc, char **argv)
 	if (ch8) download(0x01, load(ch8));
 	if (interp8x) download(0x80, load(interp8x));
 	if (c8x) download(0x04, load(c8x));
+	if (schip) download(0xC0, load(schip));
+	if (sc8) {
+		auto game = load(sc8);
+		size_t len = strlen(sc8);
+		uint8_t index = len >= 4 && !strcasecmp(sc8 + len - 4, ".ch8") ? 0x46 : 0x06;
+		download(index, game);
+		for (size_t a = 0x1000; a < 0x8000 && a - 0x800 < game.size(); a++) xram[a] = game[a - 0x800];
+	}
 
 	top->keypad = keys;
 	for (int i = 0; i < 64; i++) tick();
 	top->reset = 0;
 
-	const int W = 96, H = 224;
+	const int W = top->hires ? 192 : 96, H = 224;
 	std::vector<uint8_t> fb(W * H, 0);
 	int x = 0, y = 0, frame = 0, lit = 0;
 	bool hb_old = true, vs_old = false, ce_old = false;
@@ -166,6 +179,11 @@ int main(int argc, char **argv)
 			if (x < W && y < H) {
 				fb[y * W + x] = top->pixel ? 255 : 0;
 				if (frame == frames - 1 && top->pixel) lit++;
+				if (top->hires) {
+					x++;
+					fb[y * W + x] = top->pixel_half ? 255 : 0;
+					if (frame == frames - 1 && top->pixel_half) lit++;
+				}
 			}
 			x++;
 		}

@@ -11,6 +11,7 @@ module cdp1861
 	input            clk,
 	input            ce,          // CPU clock
 	input            reset,
+	input            hires,       // CHIP-10 line-pair adapter
 
 	input            tpa,
 	input            tpb,
@@ -25,11 +26,12 @@ module cdp1861
 
 	// Line buffer slots, so a color board can keep per-byte data in step
 	output           dma_stb,     // byte dma_idx is loaded this cycle
-	output     [2:0] dma_idx,
-	output     [2:0] dot_idx,     // byte sampled into video this cycle
+	output     [4:0] dma_idx,
+	output     [4:0] dot_idx,     // byte sampled into video this cycle
 	output           disp_en,
 
 	output reg       video,
+	output reg       video_half,  // second dot of the CPU clock in hires
 	output reg       hsync,
 	output reg       vsync,
 	output reg       hblank,
@@ -48,12 +50,14 @@ reg  [8:0] line;
 reg        enabled;
 reg  [3:0] dcnt;
 reg  [7:0] lbuf[8];
+reg  [7:0] hires_buf[32];
 
 wire disp_line = line >= DISP_START && line < DISP_END;
+wire hires_line = line >= DISP_START + 2 && line < DISP_END + 2;
 wire dma_cyc   = tpb && sc == 2'd2;
 
 assign dma_stb = dma_cyc && enabled && disp_line && dcnt < 8;
-assign dma_idx = dcnt[2:0];
+assign dma_idx = {hires ? line[1:0] : 2'b00, dcnt[2:0]};
 
 always @(posedge clk) begin
 	if (reset) begin
@@ -76,7 +80,8 @@ always @(posedge clk) begin
 		end
 
 		if (dma_stb) begin
-			lbuf[dcnt[2:0]] <= bus;
+			if (hires) hires_buf[dma_idx] <= bus;
+			else lbuf[dcnt[2:0]] <= bus;
 			dcnt <= dcnt + 1'd1;
 		end
 	end
@@ -93,20 +98,26 @@ assign dmao_n = !(enabled && disp_line && cyc >= 1 && cyc <= 12 && dcnt < 8);
 // at the start of horizontal blanking.
 wire [6:0] hpos = {cyc, ph};
 wire [2:0] bidx = cyc[2:0] - 3'd5;
+wire       dot_window = cyc >= 5 && cyc <= 12;
+// Two 64-bit DMA bursts make one row. Display the previous pair twice while
+// acquiring the next pair. The DMA and EF1 timing remain that of the 1861.
+wire [7:0] hires_byte = hires_buf[dot_idx];
+wire [1:0] hires_pair = hires_byte[{~ph[1:0], 1'b0} +: 2];
 
-assign dot_idx = bidx;
+assign dot_idx = hires ? {~line[1], bidx, ph[2]} : {2'b00, bidx};
 assign disp_en = enabled;
 
 always @(posedge clk) begin
 	if (ce) begin
-		video  <= enabled && disp_line && cyc >= 5 && cyc <= 12 && lbuf[bidx][3'd7 - ph];
+		video <= enabled && dot_window && (hires ? hires_line && hires_pair[1] : disp_line && lbuf[bidx][3'd7 - ph]);
+		video_half <= enabled && dot_window && hires_line && hires_pair[0];
 		hblank <= hpos >= 8 && hpos < 24;
 		hsync  <= hpos >= 12 && hpos < 20;
 		win_hblank <= cyc < 5 || cyc > 12;
 		if (hpos == 8) begin
 			vblank <= line < 32 || line >= 256;
 			vsync  <= line >= 4 && line < 8;
-			win_vblank <= !disp_line;
+			win_vblank <= !(hires ? hires_line : disp_line);
 		end
 	end
 end

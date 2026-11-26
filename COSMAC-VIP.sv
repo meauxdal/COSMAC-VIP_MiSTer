@@ -43,48 +43,64 @@ assign LED_POWER = 0;
 assign BUTTONS   = 0;
 
 // ioctl indexes: boot0.rom = 0x00 (monitor), boot1.rom = 0x40 (CHIP-8 interpreter),
-// boot2.rom = 0x80 (CHIP-8X interpreter), F1 = 1, F2 = 2, monitor = 3, F4 = 4
+// boot2.rom = 0x80 (CHIP-8X interpreter), boot3.rom = 0xC0 (Super-Chip interpreter)
 `include "build_id.v"
 // OSD lines are 28 chars wide, options include a colon, so 27
 localparam CONF_STR = {
 	"COSMAC-VIP;UART9600;",
 	"-;",
 
-
 	// === LOAD ===
 	"F1,CH8,Load CHIP-8;",
 	"F4,C8X,Load CHIP-8X;",
+	"F6,SC8CH8,Load SUPER-CHIP;",
 	"F2,BIN,Load Binary;",
 	"-;",
 
 	// === INPUT ===
 	"P1,Input;",
 	"P1O[16],Joystick,8-way,CHIP-8;",
+	"P1-;",
+	
 	"P1O[18],Keyboard,Hex keypads,ASCII;",
 
 	// === VIDEO ===
 	"P2,Video;",
+	"P2-;",
 	"P2O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P2O[8:7],Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
-	"P2O[6],Borders,Show,Hide;",
+	"P2-;",
+
 	"d0P2O[9],Vertical crop,Off,216p (5x);",
 	"d0P2O[13:10],Crop offset,0,1,2,3,4,-4,-3,-2,-1;",
+	"P2-;",
+
+	"P2O[6],Borders,Show,Hide;",
+	"P2-;",
+
 	"D1P2O[15:14],B/W palette,White,Amber,Green,Inverted;",
 
 	// === SYSTEM ===
 	"P3,System;",
-	"P3O[31:29],RAM,4K,8K,16K,32K,2K (stock);",
-	"P3O[20:19],Color board,Auto,None,VP-590;",
-	"P3O[22:21],Sound board,Auto,None,VP-595,Supersound;",
-	"h2P3O[35],Voices,2,4 (VP-551);",
-	"h2P3O[34:32],Tempo,100 Hz,125 Hz,150 Hz,175 Hz,200 Hz,250 Hz,50 Hz,75 Hz;",
-	"P3O[28],Elf panel,Off,On;",
-	"P3O[36],Serial (EF2/Q),Off,On;",
+
 	"P3F3,ROMBIN,Load ROM (8000-FFFF);",
 	"P3-;",
+	"P3O[31:29],RAM,4K,8K,16K,32K,2K (stock);",
+	"P3O[28],Elf panel,Off,On;",
+	"P3-;",
+
+	"P3O[20:19],Color,Auto,None,VP-590;",
+	"P3O[22:21],Sound,Auto,None,VP-595,Supersound;",
+	"h2P3O[35],Voices,2,4 (VP-551);",
+	"h2P3O[34:32],Tempo,100 Hz,125 Hz,150 Hz,175 Hz,200 Hz,250 Hz,50 Hz,75 Hz;",
+	"P3-;",
+
+	"P3O[36],Serial (EF2/Q),Off,On;",	
+	"P3-;",	
+
 	"P3O[27:23],Boot key,Auto,None,C (Monitor),3 (J-VIP Life),4 (J-VIP Black Jack),A (J-VIP Animal Race),D (J-VIP Serial),E (J-VIP CHIP-8),F (J-VIP Pinball);",
 	"P3T[0],Reset;",
-	"-;",
+	"P3-;",
 
 	// === RESET ===
 	"R[0],Reset and close OSD;",
@@ -112,9 +128,10 @@ wire   [7:0] ioctl_dout;
 // (CHIP-8X expects the VP-590 and VP-595), absent after a .ch8 or .bin.
 // Bits 3 and 17 held the old None/VP-590 and None/VP-595 options; left unused.
 reg          c8x_mode = 0;
+wire         ld_sgame = ioctl_index[5:0] == 6'd6;
 always @(posedge clk_sys)
 	if (ioctl_download && ioctl_index[7:0] == 8'h04) c8x_mode <= 1;
-	else if (ioctl_download && (ioctl_index[7:0] == 8'h01 || ioctl_index[7:0] == 8'h02)) c8x_mode <= 0;
+	else if (ioctl_download && (ioctl_index[7:0] == 8'h01 || ioctl_index[7:0] == 8'h02 || ld_sgame)) c8x_mode <= 0;
 
 wire         color_board = status[20:19] == 2'd0 ? c8x_mode : status[20:19] == 2'd2;
 wire         sound_board = status[22:21] == 2'd0 ? c8x_mode : status[22:21] == 2'd2;
@@ -335,7 +352,7 @@ end
 // such as J-VIP pick other boot paths by other held keys. The OSD swallows
 // keys, so the core holds one key for ~0.25 s after a reset (not the F3 RUN
 // switch, where the player holds the keys). "Boot key":
-//   Auto:   C until a CH8/C8X/BIN is loaded, then none, until the core is
+//   Auto:   C until a CH8/C8X/BIN/Super-Chip file is loaded, then none, until the core is
 //           reloaded
 //   None:   never hold a key (run the program in RAM)
 //   C, 3, 4, A, D, E, F: always hold that key, except on the reset of a
@@ -347,7 +364,7 @@ end
 // The reset that ends a program load always starts the program, like a real
 // VIP reset without C.
 wire       ld_prog = ioctl_download && (ioctl_index[7:0] == 8'h01 || ioctl_index[7:0] == 8'h02 ||
-                                        ioctl_index[7:0] == 8'h04);
+                                        ioctl_index[7:0] == 8'h04 || ld_sgame);
 reg        prog_loaded = 0;
 always @(posedge clk_sys) if (ld_prog) prog_loaded <= 1;
 
@@ -409,9 +426,10 @@ vip_ascii_kbd vip_ascii_kbd
 ///////////////////////   CORE   /////////////////////////////////
 
 wire        q;
-wire        pixel;
+wire        pixel_first, pixel_half, hires;
+wire        pixel = hires && ce_div[1] ? pixel_half : pixel_first;
 wire        vid_dma_stb, vid_disp_en;
-wire  [2:0] vid_dma_idx, vid_dot_idx;
+wire  [4:0] vid_dma_idx, vid_dot_idx;
 wire  [7:0] exp_ma, exp_bus;
 wire  [2:0] exp_n;
 wire  [1:0] exp_sc;
@@ -477,7 +495,9 @@ vip_core vip_core
 	.q(q),
 	.audio(audio),
 
-	.pixel(pixel),
+	.pixel(pixel_first),
+	.pixel_half(pixel_half),
+	.hires(hires),
 	.vid_dma_stb(vid_dma_stb),
 	.vid_dma_idx(vid_dma_idx),
 	.vid_dot_idx(vid_dot_idx),

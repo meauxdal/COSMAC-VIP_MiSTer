@@ -13,17 +13,17 @@ Tester build. Expect rough edges and report them.
 ## Setup
 
 1. Copy `releases/COSMAC-VIP_<date>.rbf` to your MiSTer (e.g. `_Computer/`).
-2. Put the RCA firmware in `games/COSMAC-VIP/`:
+2. Put your firmware in `games/COSMAC-VIP/`:
    - `boot0.rom`: the 512-byte monitor ROM.
    - `boot1.rom`: the CHIP-8 interpreter, needed for `.ch8` files.
    - `boot2.rom`: the CHIP-8X interpreter, needed for `.c8x` files.
-
-The firmware is RCA's and is not included. You need your own copies.
+   - `boot3.rom`: Emma 02's VIP `super-chip.bin`, renamed for autoload.
 
 ## Loading programs
 
 - **Load CHIP-8**: loads a `.ch8` file at 0200, puts the CHIP-8 interpreter at 0000, and starts the program.
 - **Load CHIP-8X**: the same for a `.c8x` file, with the CHIP-8X interpreter.
+- **Load SUPER-CHIP**: select 32K RAM in System and load a `.sc8` game. This entry also accepts Super-Chip games named `.ch8`. Press hex `A` at the interpreter's startup screen to run the game. The loader copies `boot3.rom` to `0000`, loads the game at `0800`, and enables 128×64 video.
 - **Load Binary**: loads a `.bin` file at 0000 and runs it.
 - **Load ROM (8000-FFFF)** (System page): replaces the monitor ROM with an image of up to 32K. A ROM larger than 512 bytes is treated as a J-VIP / VIP-S board, which needs the reset latch those boards add. Reloading the core restores `boot0.rom`.
 
