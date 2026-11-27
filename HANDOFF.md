@@ -1,3 +1,12 @@
+# Active task: PAiA EK-2 drum card investigation
+
+- Objective: Determine the changes needed to emulate the PAiA EK-2 drum card used with Supersound and Pin-8.
+- Last verified baseline: `feature-adds` is clean and two commits ahead of `origin/feature-adds`. Supersound and four-voice support are already in the core; prior hardware verification is recorded below.
+- Changes: Investigation only; no RTL or documentation changed. `vip_core` latches OUT 3 into `io_out`, but `COSMAC-VIP.sv` leaves `.io_out()` unconnected. The July 1978 Supersound manual's Figure 4 maps output bits 0-3 to active-low clave, conga, snare, and heavy-bass inputs; bit 7 supplies the strike pulse. Wood block, tom-tom, and light bass inputs are tied high in that VIP-specific wiring, so it exposes four of the EK-2's seven sounds. The Pin-8 flowchart times/terminates drum strikes in software; the shown VIP wiring needs no additional CPU handshake. `io_out` and `io_inst` paths are in `rtl/vip_core.sv`; current audio selection/mix is in `COSMAC-VIP.sv`.
+- Tests and observed results: No tests or builds run. Reviewed the local RCA July 1978 Supersound manual, including Figure 4 and the Pin-8 interrupt flowchart, plus the existing Pin-8 program notes and RTL wiring.
+- Unresolved issues: The EK-2's exact analog sound circuits/envelopes are not documented in the local references found so far. A compatible implementation needs four triggered percussion voices and a gain/headroom decision for mixing with up to four Supersound tones. Whether to expose a fitted-card OSD toggle remains a product choice.
+- Exact next step: If implementation is requested, add a PAiA drum model driven by the OUT 3 latch, detect the bit-7 strike pulse with bits 0-3 selecting sounds, and mix its output with Supersound; validate with Pin-8 and a synthetic OUT 3 trigger sequence.
+
 # VIP Super-Chip black screen
 
 - Goal is to boot Emma 02's VIP Super-Chip interpreter with user-supplied firmware and display `.sc8` games on MiSTer.
