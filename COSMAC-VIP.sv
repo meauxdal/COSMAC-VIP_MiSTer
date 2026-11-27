@@ -93,6 +93,7 @@ localparam CONF_STR = {
 	"P3O[22:21],Sound,Auto,None,VP-595,Supersound;",
 	"h2P3O[35],Voices,2,4 (VP-551);",
 	"h2P3O[34:32],Tempo,100 Hz,125 Hz,150 Hz,175 Hz,200 Hz,250 Hz,50 Hz,75 Hz;",
+	"h2P3O[37],Drum card,Off,PAiA;",
 	"P3-;",
 
 	"P3O[36],Serial (EF2/Q),Off,On;",	
@@ -137,6 +138,7 @@ wire         color_board = status[20:19] == 2'd0 ? c8x_mode : status[20:19] == 2
 wire         sound_board = status[22:21] == 2'd0 ? c8x_mode : status[22:21] == 2'd2;
 wire         supersound  = status[22:21] == 2'd3;
 wire         ss_four     = supersound && status[35];
+wire         paia_drums  = supersound && status[37];
 wire         serial      = status[36];
 wire         border_hide = status[6];
 reg          en216p = 0;
@@ -435,6 +437,7 @@ wire  [2:0] exp_n;
 wire  [1:0] exp_sc;
 wire        ss_int_n, ss_minh, ss2_minh;
 wire signed [7:0] ss_audio, ss2_audio;
+wire signed [8:0] drum_audio;
 wire        exp_tpa, exp_tpb, exp_mrd_n, exp_mwr_n, exp_run;
 wire  [7:0] ram_bus;
 wire        ram_oe, ram_indis;
@@ -443,6 +446,7 @@ wire  [7:0] elf_bus;
 wire        elf_oe, elf_ef4_n;
 wire        hsync, vsync, hblank, vblank, win_hblank, win_vblank;
 wire signed [7:0] audio;
+wire [7:0] io_out;
 
 // Bit-banged serial as the J-VIP serial monitor (boot key D) uses it: Q is
 // TX, EF2 is RX, 9600 8N1 at TTL levels (idle high, start bit low). EF2 is
@@ -488,7 +492,7 @@ vip_core vip_core
 	.exp_dma_out_n(1'b1),
 	.exp_ef_n({(ascii_kbd ? kbd_ef_n : key2_ef4_n) & elf_ef4_n, 1'b1, ser_ef2_n, 1'b1}),
 
-	.io_out(),
+	.io_out(io_out),
 	.io_in(kbd_data),
 	.io_inst(kbd_strobe && ascii_kbd),
 
@@ -636,6 +640,16 @@ supersound #(.ABIT(6)) supersound_card2
 	.audio(ss2_audio)
 );
 
+paia_ek2 paia_drum_card
+(
+	.clk(clk_sys),
+	.ce(ce_cpu),
+	.run(exp_run),
+	.enable(paia_drums),
+	.data(io_out),
+	.audio(drum_audio)
+);
+
 ///////////////////////   VP-590   ///////////////////////////////
 
 wire [2:0] col_rgb;
@@ -768,15 +782,17 @@ assign AUDIO_MIX = 0;
 // The VP-595 replaces the on-board tone. The Supersound manual says to
 // disconnect the VIP speaker, so the on-board tone goes with it. With serial
 // on, Q is TX and idles high, so the on-board tone is muted.
-// Nine bits so four Supersound voices (+/-240) fit; one card or board alone
-// keeps the level it had at eight bits.
+// Ten bits leave headroom for four Supersound voices and the drum card.
 wire signed [7:0] audio_one = supersound  ? ss_audio  :
                               sound_board ? snd_audio :
                               serial      ? 8'sd0     : audio;
-wire signed [8:0] audio_out = ss_four ? ss_audio + ss2_audio : $signed({audio_one, 1'b0});
+wire signed [9:0] audio_base = ss_four ?
+	{{2{ss_audio[7]}}, ss_audio} + {{2{ss2_audio[7]}}, ss2_audio} :
+	{{1{audio_one[7]}}, audio_one, 1'b0};
+wire signed [9:0] audio_out = audio_base + {{1{drum_audio[8]}}, drum_audio};
 
-assign AUDIO_L   = {audio_out, 7'd0};
-assign AUDIO_R   = {audio_out, 7'd0};
+assign AUDIO_L   = {audio_out, 6'd0};
+assign AUDIO_R   = {audio_out, 6'd0};
 
 assign LED_USER = q;
 

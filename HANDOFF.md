@@ -1,11 +1,11 @@
-# Active task: PAiA EK-2 drum card investigation
+# Active task: PAiA EK-2 drum card
 
-- Objective: Determine the changes needed to emulate the PAiA EK-2 drum card used with Supersound and Pin-8.
-- Last verified baseline: `feature-adds` is clean and two commits ahead of `origin/feature-adds`. Supersound and four-voice support are already in the core; prior hardware verification is recorded below.
-- Changes: Investigation only; no RTL or documentation changed. `vip_core` latches OUT 3 into `io_out`, but `COSMAC-VIP.sv` leaves `.io_out()` unconnected. The July 1978 Supersound manual's Figure 4 maps output bits 0-3 to active-low clave, conga, snare, and heavy-bass inputs; bit 7 supplies the strike pulse. Wood block, tom-tom, and light bass inputs are tied high in that VIP-specific wiring, so it exposes four of the EK-2's seven sounds. The Pin-8 flowchart times/terminates drum strikes in software; the shown VIP wiring needs no additional CPU handshake. `io_out` and `io_inst` paths are in `rtl/vip_core.sv`; current audio selection/mix is in `COSMAC-VIP.sv`.
-- Tests and observed results: No tests or builds run. Reviewed the local RCA July 1978 Supersound manual, including Figure 4 and the Pin-8 interrupt flowchart, plus the existing Pin-8 program notes and RTL wiring.
-- Unresolved issues: The EK-2's exact analog sound circuits/envelopes are not documented in the local references found so far. A compatible implementation needs four triggered percussion voices and a gain/headroom decision for mixing with up to four Supersound tones. Whether to expose a fitted-card OSD toggle remains a product choice.
-- Exact next step: If implementation is requested, add a PAiA drum model driven by the OUT 3 latch, detect the bit-7 strike pulse with bits 0-3 selecting sounds, and mix its output with Supersound; validate with Pin-8 and a synthetic OUT 3 trigger sequence.
+- Objective: Add optional PAiA EK-2 drum support to the Supersound core, using the July 1978 VIP wiring and Pin-8 protocol.
+- Last verified baseline: Commit `e5316ed` contains the interface investigation. `feature-adds` was three commits ahead of `origin/feature-adds` before this implementation began.
+- Changes: Added `rtl/paia_ek2.sv`, connected VIP OUT 3 in `COSMAC-VIP.sv`, added an Off/PAiA OSD option, included the module in `files.qip`, and updated the Supersound README entry. The model responds to a rising bit-7 strike pulse and active-low bits 0-3. It synthesizes four approximate decaying voices; the output mixer is widened to 10 bits.
+- Tests and observed results: No tests or builds run. `git diff --check` returned no errors for tracked changes; the new module was reviewed statically.
+- Unresolved issues: Exact EK-2 analog behavior is not reproduced; there is no local source for its component-level sound circuits. Strike timing, Pin-8 behavior, audio level and synthesis quality remain unverified.
+- Exact next step: Review the implementation, then run the focused Verilator workflow with the Pin-8 binary and confirm an OUT 3 drum sequence triggers each modeled voice without disturbing Supersound audio.
 
 # VIP Super-Chip black screen
 
