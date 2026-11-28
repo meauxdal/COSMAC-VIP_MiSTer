@@ -47,3 +47,6 @@ sim/*.pgm
 /emu
 /software
 /software_archive
+AGENTS.md
+HANDOFF.md
+README.md
