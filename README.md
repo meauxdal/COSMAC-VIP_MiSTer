@@ -8,7 +8,7 @@ Tester build. Expect rough edges and report them.
 
 - Working: CDP1802, CDP1861, 2K to 32K RAM, hex keypad, beeper, CHIP-8 (`.ch8`), CHIP-8X (`.c8x`) and binary (`.bin`) loading, a 32K ROM socket (J-VIP / VIP-S ROMs).
 - Expansion boards: VP-570 RAM, VP-580 second keypad (VP-585 interface), VP-590 color board, VP-595 sound board, VIP Supersound card, VP-601/611 ASCII keyboard.
-- Not yet: printer and virtual tape. The PAiA drum card is implemented but awaits verification.
+- Printer capture over UART is implemented. Virtual tape is planned. The printer and PAiA drum card await hardware verification.
 
 ## Setup
 
@@ -31,7 +31,7 @@ Tester build. Expect rough edges and report them.
 
 - **Input**: Joystick profile, Keyboard (Hex keypads or ASCII).
 - **Video**: aspect ratio, scale, borders, vertical crop, crop offset, B/W palette.
-- **System**: RAM, Color board, Sound board, Voices and Tempo (Supersound only), Elf panel, Load ROM, Boot key, Reset.
+- **System**: RAM, Color board, Sound board, Voices and Tempo (Supersound only), Elf panel, Serial, Printer, Load ROM, Boot key, Reset.
 
 ## Boards
 
@@ -54,6 +54,28 @@ A real VIP enters its monitor only if key C is held when the RUN switch goes up.
   - The J-VIP entries only do something with a J-VIP ROM loaded: 3 (Life), 4 (Black Jack), E (copy CHIP-8 to RAM), F (CHIP-8 with Pinball), A (CHIP-8 with Animal Race), and D (serial monitor; the VIP is the host and the terminal is the remote device).
 
 The reset at the end of a program load always starts the program, like a real VIP reset without C.
+
+## Printer capture
+
+Select **System > Printer > UART** and set MiSTer's **UART connection** to **None**. Stop the J-VIP serial bridge if it is running. Printer mode takes over the HPS UART until Printer is set to Off.
+
+From an SSH session on MiSTer, start capture before running the VIP program:
+
+```sh
+(
+    set -C
+    tty=/dev/ttyS1
+    saved=$(stty -F "$tty" -g) || exit 1
+    trap 'stty -F "$tty" "$saved"' EXIT
+    trap 'exit 0' INT TERM
+    stty -F "$tty" 9600 raw -echo -ixon -ixoff -crtscts cs8 -parenb -cstopb clocal || exit 1
+    cat "$tty" > /media/fat/vip-print.bin
+)
+```
+
+Press Ctrl+C after the program finishes. Use a new filename for each capture. The file contains seven-bit printer data, including control characters.
+
+Printer software uses OUT 3 for data, Q for the strobe, and EF3 for busy. EF3 is shared with the hex keypad. Leave zero in the output latch before using Q for another purpose. Sound hardware sharing OUT 3 or Q can also respond to printer writes.
 
 ## Controls
 

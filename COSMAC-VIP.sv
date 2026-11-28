@@ -96,7 +96,8 @@ localparam CONF_STR = {
 	"h2P3O[37],Drum card,Off,PAiA;",
 	"P3-;",
 
-	"P3O[36],Serial (EF2/Q),Off,On;",	
+	"d3P3O[36],Serial (EF2/Q),Off,On;",
+	"P3O[38],Printer,Off,UART;",
 	"P3-;",	
 
 	"P3O[27:23],Boot key,Auto,None,C (Monitor),3 (J-VIP Life),4 (J-VIP Black Jack),A (J-VIP Animal Race),D (J-VIP Serial),E (J-VIP CHIP-8),F (J-VIP Pinball);",
@@ -139,7 +140,8 @@ wire         sound_board = status[22:21] == 2'd0 ? c8x_mode : status[22:21] == 2
 wire         supersound  = status[22:21] == 2'd3;
 wire         ss_four     = supersound && status[35];
 wire         paia_drums  = supersound && status[37];
-wire         serial      = status[36];
+wire         printer     = status[38];
+wire         serial      = status[36] && !printer;
 wire         border_hide = status[6];
 reg          en216p = 0;
 
@@ -154,7 +156,7 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 
 	.buttons(buttons),
 	.status(status),
-	.status_menumask({supersound, color_board, en216p && !border_hide}),
+	.status_menumask({12'd0, printer, supersound, color_board, en216p && !border_hide}),
 
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
@@ -360,7 +362,7 @@ end
 //   C, 3, 4, A, D, E, F: always hold that key, except on the reset of a
 //           program load. Only keys a known ROM uses are listed: J-VIP 3 =
 //           Life, 4 = Black Jack, E = copy CHIP-8 to RAM, F = with Pinball,
-//           A = with Animal Race, D = serial monitor (no serial port yet).
+//           A = with Animal Race, D = serial monitor.
 //           The field keeps 5 bits so more keys can be appended without
 //           moving saved settings.
 // The reset that ends a program load always starts the program, like a real
@@ -455,8 +457,21 @@ wire [7:0] io_out;
 reg  [1:0] uart_rx_sync = 2'b11;
 always @(posedge clk_sys) uart_rx_sync <= {uart_rx_sync[0], UART_RXD};
 
-assign UART_TXD = serial ? q : 1'b1;
+wire printer_tx, printer_ef3_n;
+assign UART_TXD = printer ? printer_tx : serial ? q : 1'b1;
 wire   ser_ef2_n = serial ? uart_rx_sync[1] : 1'b1;
+
+vip_printer vip_printer
+(
+	.clk(clk_sys),
+	.run(exp_run),
+	.enable(printer),
+	.color_clock(color_board),
+	.q(q),
+	.data(io_out[6:0]),
+	.ef3_n(printer_ef3_n),
+	.tx(printer_tx)
+);
 
 vip_core vip_core
 (
@@ -490,7 +505,7 @@ vip_core vip_core
 	.exp_int_n(!supersound || ss_int_n),
 	.exp_dma_in_n(1'b1),
 	.exp_dma_out_n(1'b1),
-	.exp_ef_n({(ascii_kbd ? kbd_ef_n : key2_ef4_n) & elf_ef4_n, 1'b1, ser_ef2_n, 1'b1}),
+	.exp_ef_n({(ascii_kbd ? kbd_ef_n : key2_ef4_n) & elf_ef4_n, printer_ef3_n, ser_ef2_n, 1'b1}),
 
 	.io_out(io_out),
 	.io_in(kbd_data),
