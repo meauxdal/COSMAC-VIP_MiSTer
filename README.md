@@ -8,7 +8,7 @@ Tester build. Expect rough edges and report them.
 
 - Working: CDP1802, CDP1861, 2K to 32K RAM, hex keypad, beeper, CHIP-8 (`.ch8`), CHIP-8X (`.c8x`) and binary (`.bin`) loading, a 32K ROM socket (J-VIP / VIP-S ROMs).
 - Expansion boards: VP-570 RAM, VP-580 second keypad (VP-585 interface), VP-590 color board, VP-595 sound board, VIP Supersound card, VP-601/611 ASCII keyboard.
-- Not yet: the PAiA drum card for the Supersound, printer, cassette, serial.
+- Not yet: printer and virtual tape. The PAiA drum card is implemented but awaits verification.
 
 ## Setup
 
@@ -51,7 +51,7 @@ A real VIP enters its monitor only if key C is held when the RUN switch goes up.
   - Auto: C until you load a program, then none.
   - None: never hold a key, so the program in RAM runs.
   - C (Monitor): always hold C, the stock VIP monitor.
-  - The J-VIP entries only do something with a J-VIP ROM loaded: 3 (Life), 4 (Black Jack), E (copy CHIP-8 to RAM), F (CHIP-8 with Pinball), A (CHIP-8 with Animal Race), and D (serial monitor, which needs a serial port the core does not have yet).
+  - The J-VIP entries only do something with a J-VIP ROM loaded: 3 (Life), 4 (Black Jack), E (copy CHIP-8 to RAM), F (CHIP-8 with Pinball), A (CHIP-8 with Animal Race), and D (serial monitor; the VIP is the host and the terminal is the remote device).
 
 The reset at the end of a program load always starts the program, like a real VIP reset without C.
 
