@@ -23,12 +23,10 @@ module emu
 	`include "sys/emu_ports.vh"
 );
 
-assign ADC_BUS  = 'Z;
 assign USER_OUT = '1;
 assign {UART_RTS, UART_DTR} = 0;
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 assign {SDRAM_DQ, SDRAM_A, SDRAM_BA, SDRAM_CLK, SDRAM_CKE, SDRAM_DQML, SDRAM_DQMH, SDRAM_nWE, SDRAM_nCAS, SDRAM_nRAS, SDRAM_nCS} = 'Z;
-assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DDRAM_WE} = '0;
 
 assign VGA_SL = 0;
 assign VGA_F1 = 0;
@@ -104,6 +102,16 @@ localparam CONF_STR = {
 	"P3T[0],Reset;",
 	"P3-;",
 
+	// === TAPE ===
+	"P4,Tape;",
+	"d4P4F7,TAP,Load Tape;",
+	"d5P4R[40],Play from Start;",
+	"D6P4T[43],Stop Tape;",
+	"h6P4-,Tape Playing;",
+	"h7P4-,Tape Error;",
+	"d8P4O[39],Tape Input,Virtual,ADC;",
+	"D4P4O[42],ADC Phase,Normal,Inverted;",
+
 	// === RESET ===
 	"R[0],Reset and close OSD;",
 	"J1,Fire,Extra;",
@@ -125,6 +133,9 @@ wire  [15:0] ioctl_index;
 wire         ioctl_wr;
 wire  [26:0] ioctl_addr;
 wire   [7:0] ioctl_dout;
+wire         tape_download = ioctl_download && ioctl_index[5:0] == 6'd7;
+wire         vip_download = ioctl_download && !tape_download;
+wire         tape_wait, tape_loaded, tape_playing, tape_error;
 
 // Board selects. Auto: fitted while the last program loaded was a .c8x
 // (CHIP-8X expects the VP-590 and VP-595), absent after a .ch8 or .bin.
@@ -142,6 +153,8 @@ wire         ss_four     = supersound && status[35];
 wire         paia_drums  = supersound && status[37];
 wire         printer     = status[38];
 wire         serial      = status[36] && !printer;
+wire         tape_adc    = status[39] && !serial;
+wire         tape_blocked = serial || tape_adc;
 wire         border_hide = status[6];
 reg          en216p = 0;
 
@@ -156,14 +169,16 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 
 	.buttons(buttons),
 	.status(status),
-	.status_menumask({12'd0, printer, supersound, color_board, en216p && !border_hide}),
+	.status_menumask({7'd0, serial, tape_error, tape_playing,
+	                  tape_blocked || !tape_loaded || tape_playing, tape_blocked,
+	                  printer, supersound, color_board, en216p && !border_hide}),
 
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
 	.ioctl_wr(ioctl_wr),
 	.ioctl_addr(ioctl_addr),
 	.ioctl_dout(ioctl_dout),
-	.ioctl_wait(0),
+	.ioctl_wait(tape_wait),
 
 	.ps2_key(ps2_key),
 	.joystick_0(joystick_0),
@@ -293,7 +308,7 @@ always @(posedge clk_sys) begin
 end
 
 // RUN switch down while any reset source is active
-wire reset = RESET | status[0] | buttons[1] | ioctl_download | run_sw | (|ram_rst);
+wire reset = RESET | status[0] | buttons[1] | vip_download | run_sw | (|ram_rst);
 
 ///////////////////////   KEYPAD   ///////////////////////////////
 
@@ -459,7 +474,73 @@ always @(posedge clk_sys) uart_rx_sync <= {uart_rx_sync[0], UART_RXD};
 
 wire printer_tx, printer_ef3_n;
 assign UART_TXD = printer ? printer_tx : serial ? q : 1'b1;
-wire   ser_ef2_n = serial ? uart_rx_sync[1] : 1'b1;
+wire tape_ef2_n, adc_level, adc_active;
+(* altera_attribute = {"-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS"} *)
+reg [1:0] adc_enable_sync = 0, adc_phase_sync = 0;
+always @(posedge CLK_50M) begin
+	adc_enable_sync <= {adc_enable_sync[0], tape_adc};
+	adc_phase_sync <= {adc_phase_sync[0], status[42]};
+end
+
+ltc2308_tape #(.NUM_CH(1)) tape_adc_in
+(
+	.reset(!adc_enable_sync[1]),
+	.clk(CLK_50M),
+	.ADC_BUS(ADC_BUS),
+	.dout(adc_level),
+	.active(adc_active),
+	.adc_sync(),
+	.adc_data()
+);
+
+// Use wall time for tape, including when the VP-590 changes the CPU clock.
+reg [5:0] tape_us_div = 0;
+reg       tape_us_toggle = 0;
+always @(posedge CLK_50M) begin
+	if (tape_us_div == 49) begin
+		tape_us_div <= 0;
+		tape_us_toggle <= ~tape_us_toggle;
+	end else tape_us_div <= tape_us_div + 1'd1;
+end
+
+(* altera_attribute = {"-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS"} *)
+reg [1:0] tape_us_sync = 0, adc_ef2_sync = 2'b11;
+reg tape_us_d = 0;
+always @(posedge clk_sys) begin
+	tape_us_sync <= {tape_us_sync[0], tape_us_toggle};
+	tape_us_d <= tape_us_sync[1];
+	adc_ef2_sync <= {adc_ef2_sync[0], !adc_active || (adc_level ^ adc_phase_sync[1])};
+end
+wire ef2_n = serial ? uart_rx_sync[1] : tape_adc ? adc_ef2_sync[1] : tape_ef2_n;
+
+wire [19:0] tape_addr;
+assign DDRAM_ADDR = {9'h04C, tape_addr}; // 8 MiB at 0x26000000
+assign DDRAM_CLK = clk_sys;
+assign DDRAM_BURSTCNT = 8'd1;
+
+vip_tape tape
+(
+	.clk(clk_sys),
+	.tick_us(tape_us_sync[1] ^ tape_us_d),
+	.stop(reset || tape_blocked || status[43]),
+	.play(status[40]),
+	.download(tape_download),
+	.wr(ioctl_wr),
+	.data(ioctl_dout),
+	.download_wait(tape_wait),
+	.loaded(tape_loaded),
+	.playing(tape_playing),
+	.error(tape_error),
+	.ef2_n(tape_ef2_n),
+	.mem_busy(DDRAM_BUSY),
+	.mem_dout(DDRAM_DOUT),
+	.mem_ready(DDRAM_DOUT_READY),
+	.mem_addr(tape_addr),
+	.mem_din(DDRAM_DIN),
+	.mem_be(DDRAM_BE),
+	.mem_wr(DDRAM_WE),
+	.mem_rd(DDRAM_RD)
+);
 
 vip_printer vip_printer
 (
@@ -480,7 +561,7 @@ vip_core vip_core
 	.reset(reset),
 	.ram_2k(ram_2k),
 
-	.ioctl_download(ioctl_download),
+	.ioctl_download(vip_download),
 	.ioctl_index(ioctl_index[7:0]),
 	.ioctl_wr(ioctl_wr),
 	.ioctl_addr(ioctl_addr[15:0]),
@@ -505,7 +586,7 @@ vip_core vip_core
 	.exp_int_n(!supersound || ss_int_n),
 	.exp_dma_in_n(1'b1),
 	.exp_dma_out_n(1'b1),
-	.exp_ef_n({(ascii_kbd ? kbd_ef_n : key2_ef4_n) & elf_ef4_n, printer_ef3_n, ser_ef2_n, 1'b1}),
+	.exp_ef_n({(ascii_kbd ? kbd_ef_n : key2_ef4_n) & elf_ef4_n, printer_ef3_n, ef2_n, 1'b1}),
 
 	.io_out(io_out),
 	.io_in(kbd_data),
@@ -537,7 +618,7 @@ vp570 vp570
 	.ce(ce_cpu),
 	.boards(vp570_cnt),
 
-	.ioctl_download(ioctl_download),
+	.ioctl_download(vip_download),
 	.ioctl_index(ioctl_index[7:0]),
 	.ioctl_wr(ioctl_wr),
 	.ioctl_addr(ioctl_addr[15:0]),

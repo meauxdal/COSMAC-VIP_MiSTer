@@ -252,7 +252,6 @@ assign bus = cpu_oe     ? cpu_dout   :
                           8'hFF;
 
 // EF1 = 1861 DISP STATUS, EF2 = cassette in, EF3 = selected key down, EF4 = I/O port
-// TODO: cassette interface (EF2 in, Q out)
 assign ef_n = {exp_ef_n[4], exp_ef_n[3] & ~keypad[key_latch], exp_ef_n[2], exp_ef_n[1] & efx_n};
 
 ///////////////////////   VIDEO   ////////////////////////////////
