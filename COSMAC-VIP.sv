@@ -94,7 +94,7 @@ localparam CONF_STR = {
 	"h2P3O[37],Drum card,Off,PAiA;",
 	"P3-;",
 
-	"d3P3O[36],Serial (EF2/Q),Off,On;",
+	"D3P3O[36],Serial (EF2/Q),Off,On;",
 	"P3O[38],Printer,Off,UART;",
 	"P3-;",	
 
@@ -104,13 +104,13 @@ localparam CONF_STR = {
 
 	// === TAPE ===
 	"P4,Tape;",
-	"d4P4F7,TAP,Load Tape;",
-	"d5P4R[40],Play from Start;",
-	"D6P4T[43],Stop Tape;",
+	"D4P4F7,TAP,Load Tape;",
+	"D5P4R[40],Play from Start;",
+	"d6P4T[43],Stop Tape;",
 	"h6P4-,Tape Playing;",
 	"h7P4-,Tape Error;",
-	"d8P4O[39],Tape Input,Virtual,ADC;",
-	"D4P4O[42],ADC Phase,Normal,Inverted;",
+	"D8P4O[39],Tape Input,Virtual,ADC;",
+	"d4P4O[42],ADC Phase,Normal,Inverted;",
 
 	// === RESET ===
 	"R[0],Reset and close OSD;",
